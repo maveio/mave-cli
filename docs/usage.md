@@ -71,7 +71,7 @@ export MAVE_TOKEN="..."
 mave videos list | jq '.data[].id'
 ```
 
-Bearer authentication is the default. Mave also documents Basic authentication; because a Mave API token is already the Base64-encoded `key:secret` pair, pass the same token with `--basic`:
+Bearer authentication is the default. To use Basic authentication, pass the same API key copied from Mave with `--basic`:
 
 ```sh
 mave videos list --basic
