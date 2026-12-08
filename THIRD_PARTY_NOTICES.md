@@ -17,26 +17,26 @@ the lockfile changes.
 | burrito | 1.6.0 | MIT | Build tool and standalone wrapper | [Upstream](https://github.com/burrito-elixir/burrito) |
 | credo | 1.7.19 | MIT | Development static analysis | [Upstream](https://github.com/rrrene/credo) |
 | file_system | 1.1.1 | Apache-2.0 | Development dependency through Credo | [Upstream](https://github.com/falood/file_system) |
-| finch | 0.23.0 | MIT | HTTP connection pools | [Upstream](https://github.com/sneako/finch) |
-| hpax | 1.0.4 | Apache-2.0 | HTTP/2 header compression | [Upstream](https://github.com/elixir-mint/hpax) |
+| finch | 0.25.0 | MIT | HTTP connection pools | [Upstream](https://github.com/sneako/finch) |
+| hpax | 1.1.0 | Apache-2.0 | HTTP/2 header compression | [Upstream](https://github.com/elixir-mint/hpax) |
 | jason | 1.4.5 | Apache-2.0 | JSON | [Upstream](https://github.com/michalmuskala/jason) |
 | mime | 2.0.7 | Apache-2.0 | Media types | [Upstream](https://github.com/elixir-plug/mime) |
-| mint | 1.10.0 | Apache-2.0 | HTTP connections | [Upstream](https://github.com/elixir-mint/mint) |
+| mint | 1.11.0 | Apache-2.0 | HTTP connections | [Upstream](https://github.com/elixir-mint/mint) |
 | mix_audit | 2.1.5 | BSD-3-Clause | Development dependency auditing | [Upstream](https://github.com/mirego/mix_audit) |
-| nimble_options | 1.1.1 | Apache-2.0 | Option validation | [Upstream](https://github.com/dashbitco/nimble_options) |
-| nimble_pool | 1.1.0 | Apache-2.0 | Resource pools | [Upstream](https://github.com/dashbitco/nimble_pool) |
-| plug | 1.20.3 | Apache-2.0 | Test HTTP adapter | [Upstream](https://github.com/elixir-plug/plug) |
-| plug_crypto | 2.2.0 | Apache-2.0 | Test dependency through Plug | [Upstream](https://github.com/elixir-plug/plug_crypto) |
-| req | 0.7.1 | Apache-2.0 | HTTP client | [Upstream](https://github.com/wojtekmach/req) |
-| sobelow | 0.15.0 | Apache-2.0 | Development security analysis | [Upstream](https://github.com/sobelow/sobelow) |
-| telemetry | 1.4.2 | Apache-2.0 | Runtime instrumentation | [Upstream](https://github.com/beam-telemetry/telemetry) |
+| nimble_options | 1.2.0 | Apache-2.0 | Option validation | [Upstream](https://github.com/dashbitco/nimble_options) |
+| nimble_pool | 1.2.0 | Apache-2.0 | Resource pools | [Upstream](https://github.com/dashbitco/nimble_pool) |
+| plug | 1.20.4 | Apache-2.0 | Test HTTP adapter | [Upstream](https://github.com/elixir-plug/plug) |
+| plug_crypto | 2.2.1 | Apache-2.0 | Test dependency through Plug | [Upstream](https://github.com/elixir-plug/plug_crypto) |
+| req | 0.7.5 | Apache-2.0 | HTTP client | [Upstream](https://github.com/wojtekmach/req) |
+| sobelow | 0.19.0 | Apache-2.0 | Development security analysis | [Upstream](https://github.com/sobelow/sobelow) |
+| telemetry | 1.4.3 | Apache-2.0 | Runtime instrumentation | [Upstream](https://github.com/beam-telemetry/telemetry) |
 | typed_struct | 0.3.0 | MIT | Build dependency through Burrito | [Upstream](https://github.com/ejpcmac/typed_struct) |
-| websockex | 0.5.1 | MIT | Upload WebSocket client | [Package source](https://github.com/witchtails/websockex_wt) |
+| websockex | 0.5.2 | MIT | Upload WebSocket client | [Package source](https://github.com/witchtails/websockex_wt) |
 | yamerl | 0.10.0 | BSD-2-Clause | Development dependency through MixAudit | [Upstream](https://github.com/yakaz/yamerl) |
-| yaml_elixir | 2.12.2 | MIT | Development dependency through MixAudit | [Upstream](https://github.com/KamilLelonek/yaml-elixir) |
+| yaml_elixir | 2.13.0 | MIT | Development dependency through MixAudit | [Upstream](https://github.com/KamilLelonek/yaml-elixir) |
 
 Preserve each distributed dependency's complete licence and attribution files,
-including Telemetry's `NOTICE`. NimblePool 1.1.0 records its Apache-2.0 notice
+including Telemetry's `NOTICE`. NimblePool records its Apache-2.0 notice
 in its `README.md`, rather than a separate licence file: Copyright 2019
 Plataformatec; Copyright 2020 Dashbit. Preserve that notice with the complete
 Apache-2.0 licence text when distributing it. The table alone does not replace
