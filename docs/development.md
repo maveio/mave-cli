@@ -24,7 +24,7 @@ Hex 2.5.1 or newer and network access to current advisories. Older Hex versions
 can miss advisories reported by CI, so the audit stops with an upgrade instruction.
 
 The [CI workflow](../.github/workflows/ci.yml) runs these checks on pushes, pull
-requests, and weekly; releases reuse the same gate. Sobelow includes private
+requests, on manual dispatch, and weekly. Releases reuse the same gate. Sobelow includes private
 functions and fails on any unskipped confidence level. The CLI has no Phoenix
 router, so router checks are disabled. Reviewed CLI filesystem operations and
 the validated OS browser opener have narrow, documented `sobelow_skip`

@@ -57,8 +57,8 @@ defmodule MaveCli.MixProject do
       {:jason, "~> 1.4"},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       {:plug, "~> 1.16", only: :test},
-      {:req, "~> 0.5"},
-      {:sobelow, "~> 0.15", only: [:dev, :test], runtime: false},
+      {:req, "~> 0.7.5"},
+      {:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false},
       {:websockex, "~> 0.5.1"}
     ]
   end
