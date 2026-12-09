@@ -84,7 +84,7 @@ defmodule MaveCli.Progress do
   end
 
   defp progress_line(:uploading, _video, tick),
-    do: "#{spinner(tick)} #{bar(1)} 1/3  Mave is fetching the file…"
+    do: "#{spinner(tick)} #{bar(1)} 1/3  Waiting for Mave to receive the file…"
 
   defp progress_line(:processing, video, tick) do
     renditions = rendition_text(video)

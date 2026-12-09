@@ -32,17 +32,16 @@ defmodule MaveCli.Tus do
   defp create(path, size, token, upload_id, opts) do
     endpoint = Keyword.get(opts, :endpoint, @default_endpoint)
     content_type = Keyword.get(opts, :content_type) || MIME.from_path(path)
+    title = Keyword.get_lazy(opts, :title, fn -> Path.basename(path) end)
+    upload_metadata = [filetype: content_type, token: token, upload_id: upload_id]
+
+    upload_metadata =
+      if is_nil(title), do: upload_metadata, else: [title: title] ++ upload_metadata
 
     headers = [
       {"tus-resumable", @version},
       {"upload-length", Integer.to_string(size)},
-      {"upload-metadata",
-       metadata(
-         title: Path.basename(path),
-         filetype: content_type,
-         token: token,
-         upload_id: upload_id
-       )}
+      {"upload-metadata", metadata(upload_metadata)}
     ]
 
     case request(opts, method: :post, url: endpoint, headers: headers, body: "") do

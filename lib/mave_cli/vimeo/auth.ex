@@ -141,14 +141,17 @@ defmodule MaveCli.Vimeo.Auth do
 
   defp prompt_for_token do
     IO.puts(:stderr, """
-    To import your videos, create a Vimeo access token:
+    To import your videos, use a Vimeo personal access token:
       https://developer.vimeo.com/apps
 
-      1. Select an app, or create one (for example, "Mave import").
-      2. Under Authentication, select Generate Access Token, then Authenticated (you).
-      3. Enable Public, Private and Video Files, then select Generate.
+      1. Open your app, or create one for your own Vimeo account.
+      2. In the sidebar, select Authentication > Generate Access Token.
+      3. Choose Authenticated (you). Keep Public enabled and select Private and Video Files.
+      4. Click Generate, then copy the token under Personal Access Tokens.
 
-    Paste the generated token below (input is hidden). It will be saved for future imports.
+    A personal access token works without an OAuth redirect URL.
+    Your Vimeo plan must provide API access to video files for an actual import.
+    Paste the token below (input is hidden). It will be saved for future imports.
     """)
 
     case Terminal.read_secret("Vimeo access token: ") do

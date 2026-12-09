@@ -562,8 +562,8 @@ defmodule MaveCli.CLI do
       Run `mave login` to select your Mave space.
       Paste a token on your first import; it is saved locally for future imports.
       VIMEO_ACCESS_TOKEN overrides the saved Vimeo token without being stored.
-      Create a token at https://developer.vimeo.com/apps with
-      Public, Private and Video Files access (Authenticated (you)).
+      Create a personal access token at https://developer.vimeo.com/apps.
+      Choose Authenticated (you) and grant Public, Private and Video Files access.
       Video file imports require Vimeo Standard, Advanced, Pro, Business, Premium or Enterprise.
       Free accounts can preview titles and accessible folders with --dry-run.
 
@@ -583,6 +583,8 @@ defmodule MaveCli.CLI do
       --no-progress        hide progress messages
       --format FORMAT      json (default) or table
       --base-url URL       alternative Mave API base URL
+      --socket-url URL     alternative Mave upload socket
+      --upload-url URL     alternative TUS upload endpoint
       --token TOKEN        override MAVE_TOKEN/stored Mave token
 
     Examples:

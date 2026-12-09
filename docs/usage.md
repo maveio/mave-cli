@@ -102,12 +102,14 @@ mave import vimeo
 
 When no Vimeo token is saved and `VIMEO_ACCESS_TOKEN` is not set, the importer shows a link to
 [your Vimeo apps](https://developer.vimeo.com/apps) and asks for a token using
-hidden input. Select an existing app or create one, then choose
-**Authentication → Generate Access Token → Authenticated (you)**. Enable
-**Public**, **Private**, and **Video Files**, select **Generate**, and paste the
-token into the CLI. The CLI validates it with Vimeo and saves it for subsequent
-imports. Signing in to Vimeo in your browser does not authenticate
-the CLI. See [Vimeo's token setup guide](https://help.vimeo.com/hc/en-us/articles/12427789081745-How-to-generate-a-personal-access-token).
+hidden input. Open an existing app or create one for your own Vimeo account.
+In the sidebar, select **Authentication → Generate Access Token**, then
+choose **Authenticated (you)**. Keep **Public** enabled, select **Private**
+and **Video Files**, then click **Generate**. Copy the token under
+**Personal Access Tokens** and paste it into the CLI. The CLI validates it with
+Vimeo and saves it for subsequent imports. A personal access token works
+without an OAuth redirect URL.
+[Vimeo's token setup guide](https://help.vimeo.com/hc/en-us/articles/12427789081745-How-to-generate-a-personal-access-token).
 
 For automation, set `VIMEO_ACCESS_TOKEN` instead. The token needs the `public`, `private`, and
 `video_files` scopes. Transferring video files requires a Vimeo **Standard,
@@ -158,7 +160,10 @@ with the same name remain separate. Selecting `--folder` imports its subtree
 without importing its ancestors. Existing Mave collections are not merged by
 name. Only video titles and folder names are copied as metadata.
 
-The importer fetches a fresh file link immediately before submitting each video.
+The importer fetches a fresh file link, downloads the video to a temporary file
+on the machine running the CLI, and uploads it to Mave via TUS. Have enough
+temporary disk space for the largest video. The CLI removes each temporary copy
+after its upload attempt.
 It prefers an available source file, otherwise the highest-resolution available
 video file. Originals are not guaranteed to be available. Vimeo read requests
 retry temporary failures. On HTTP 429, the CLI pauses until Vimeo's `Retry-After`
@@ -175,8 +180,8 @@ saved only after Vimeo validates it; if validation still fails, the error explai
 that it has not been saved yet. Mave create requests are not retried
 automatically when their outcome is uncertain.
 
-By default the command finishes after Mave has accepted the imports; `submitted`
-does not mean playback is ready. Use `--wait` to verify playback, or
+By default the command finishes after transferring the files. Use `--wait` to
+verify that submitted videos are playable, or
 `mave import vimeo --resume --wait` to check previously submitted videos.
 Unavailable videos are reported as `failed` while the remaining videos continue.
 The command exits with status `1` if any video failed. Progress goes to stderr,
@@ -207,8 +212,10 @@ time, and keep the state file to avoid importing the same library twice.
 
 State is written atomically with private file permissions and contains no access
 tokens or signed file links. An existing state file is never reset automatically.
-Videos that could not supply a file link are retried on resume. Videos already
-accepted by Mave retain their IDs even if waiting for playback failed.
+Resume retries source and transfer failures. If the video item was already
+created, resume checks whether Mave received its original file and reuses the
+saved video ID. Videos already transferred retain their IDs even if waiting for
+playback failed.
 
 If a process stops during a create request, the state can contain a `pending`
 item. The server might have created it without the CLI receiving the ID, so

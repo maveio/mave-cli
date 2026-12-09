@@ -21,89 +21,111 @@ defmodule MaveCli.Upload do
     body = maybe_collection(%{}, opts[:collection])
 
     with {:ok, %{"id" => id} = video} <- Client.create_video(client, body) do
-      token = UploadToken.sign(id, Client.upload_key(client))
-
-      case transfer(acquired, token, opts) do
-        {:ok, channel} ->
-          result = finish(client, video, opts)
-          UploadChannel.close(channel)
-          result
-
-        {:error, _reason} = error ->
-          Client.delete_video(client, id)
-          error
-      end
+      upload_created_video(client, id, video, acquired, opts)
     end
   end
 
-  defp transfer(acquired, token, opts) do
-    if progress?(opts), do: TransferProgress.status("• Starting a secure Mave upload session…")
+  defp upload_created_video(client, id, video, acquired, opts) do
+    on_uploaded = fn session -> finish(client, video, session, opts) end
 
-    socket_opts = if opts[:socket_url], do: [socket: opts[:socket_url]], else: []
+    case with_transfer(client, id, acquired, opts, on_uploaded) do
+      {:ok, result} ->
+        result
 
-    case UploadChannel.start(token, self(), socket_opts) do
-      {:ok, channel} ->
-        transfer_file(channel, acquired, token, opts)
-
-      {:error, reason} ->
-        message = reason |> exception_message() |> String.replace(token, "[REDACTED]")
-        {:error, "could not connect to the Mave upload channel: #{message}"}
-    end
-  end
-
-  defp transfer_file(channel, acquired, token, opts) do
-    tus_opts = [progress: progress?(opts), content_type: acquired[:content_type]]
-
-    tus_opts =
-      if opts[:upload_url],
-        do: Keyword.put(tus_opts, :endpoint, opts[:upload_url]),
-        else: tus_opts
-
-    with {:ok, upload_id} <- await_upload_id(30_000),
-         {:ok, _result} <- Tus.upload(acquired.path, token, upload_id, tus_opts) do
-      {:ok, channel}
-    else
       {:error, _reason} = error ->
-        UploadChannel.close(channel)
+        Client.delete_video(client, id)
         error
     end
   end
 
-  defp await_upload_id(timeout) do
+  def transfer_to_video(client, id, acquired, opts) do
+    with {:ok, :ok} <- with_transfer(client, id, acquired, opts, fn _session -> :ok end), do: :ok
+  end
+
+  defp with_transfer(client, id, acquired, opts, on_uploaded) do
+    if progress?(opts), do: TransferProgress.status("• Starting a secure Mave upload session…")
+
+    token = UploadToken.sign(id, Client.upload_key(client))
+    socket_opts = if opts[:socket_url], do: [socket: opts[:socket_url]], else: []
+    session = Process.alias()
+
+    try do
+      case UploadChannel.start(token, session, socket_opts) do
+        {:ok, channel} ->
+          try do
+            with {:ok, upload_id} <- await_upload_id(session, 30_000),
+                 {:ok, _result} <-
+                   Tus.upload(acquired.path, token, upload_id, tus_options(acquired, opts)) do
+              {:ok, on_uploaded.(session)}
+            end
+          after
+            UploadChannel.close(channel)
+          end
+
+        {:error, reason} ->
+          message = reason |> exception_message() |> String.replace(token, "[REDACTED]")
+          {:error, "could not connect to the Mave upload channel: #{message}"}
+      end
+    after
+      Process.unalias(session)
+      discard_events(session)
+    end
+  end
+
+  defp tus_options(acquired, opts) do
+    tus_opts =
+      Keyword.merge(Keyword.take(opts, [:title]),
+        progress: progress?(opts),
+        content_type: acquired[:content_type]
+      )
+
+    if opts[:upload_url], do: Keyword.put(tus_opts, :endpoint, opts[:upload_url]), else: tus_opts
+  end
+
+  defp discard_events(session) do
     receive do
-      {:mave_upload, :initiate, %{"upload_id" => upload_id}} when is_binary(upload_id) ->
+      {:mave_upload, ^session, _event, _payload} -> discard_events(session)
+    after
+      0 -> :ok
+    end
+  end
+
+  defp await_upload_id(session, timeout) do
+    receive do
+      {:mave_upload, ^session, :initiate, %{"upload_id" => upload_id}}
+      when is_binary(upload_id) ->
         {:ok, upload_id}
 
-      {:mave_upload, :error, payload} ->
+      {:mave_upload, ^session, :error, payload} ->
         {:error, "Mave upload session rejected: #{event_message(payload)}"}
 
-      {:mave_upload, :disconnected, reason} ->
+      {:mave_upload, ^session, :disconnected, reason} ->
         {:error, "Mave upload channel disconnected: #{inspect(reason)}"}
     after
       timeout -> {:error, "Mave did not return an upload ID within 30 seconds"}
     end
   end
 
-  defp finish(client, %{"id" => id} = video, opts) do
+  defp finish(client, %{"id" => id} = video, session, opts) do
     if wait_after_upload?(opts) do
       TransferProgress.processing("Mave received the original file", progress: progress?(opts))
       deadline = System.monotonic_time(:millisecond) + timeout(opts) * 1_000
-      await_processing(client, video, id, deadline, opts)
+      await_processing(client, video, id, session, deadline, opts)
     else
       {:ok, video}
     end
   end
 
-  defp await_processing(client, video, id, deadline, opts) do
+  defp await_processing(client, video, id, session, deadline, opts) do
     remaining = max(deadline - System.monotonic_time(:millisecond), 0)
 
     receive do
-      {:mave_upload, :completed, payload} ->
+      {:mave_upload, ^session, :completed, payload} ->
         embed = payload["embed"] || id
         TransferProgress.processing("original file saved (#{embed})", progress: progress?(opts))
-        await_processing(client, video, id, deadline, opts)
+        await_processing(client, video, id, session, deadline, opts)
 
-      {:mave_upload, :rendition, payload} ->
+      {:mave_upload, ^session, :rendition, payload} ->
         TransferProgress.processing(rendition_description(payload), progress: progress?(opts))
 
         if playable?(payload) do
@@ -115,13 +137,13 @@ defmodule MaveCli.Upload do
             {:error, _reason} -> {:ok, Map.put(video, "upload_status", "playable")}
           end
         else
-          await_processing(client, video, id, deadline, opts)
+          await_processing(client, video, id, session, deadline, opts)
         end
 
-      {:mave_upload, :error, payload} ->
+      {:mave_upload, ^session, :error, payload} ->
         {:error, "Mave processing failed: #{event_message(payload)}"}
 
-      {:mave_upload, :disconnected, _reason} ->
+      {:mave_upload, ^session, :disconnected, _reason} ->
         remaining_seconds = max(div(remaining, 1_000), 1)
 
         Progress.wait_for_video(client, id,

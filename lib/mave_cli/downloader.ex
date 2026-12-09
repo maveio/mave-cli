@@ -58,12 +58,20 @@ defmodule MaveCli.Downloader do
     progress? = Keyword.get(opts, :progress, true)
     counter = :counters.new(1, [])
 
-    into = fn {:data, data}, {request, response} ->
-      :ok = IO.binwrite(file, data)
-      :counters.add(counter, 1, byte_size(data))
-      total = content_length(response)
-      TransferProgress.transfer(:download, :counters.get(counter, 1), total, progress: progress?)
-      {:cont, {request, response}}
+    into = fn
+      {:data, data}, {_request, %{status: status} = response} = acc when status in 200..299 ->
+        :ok = IO.binwrite(file, data)
+        :counters.add(counter, 1, byte_size(data))
+        total = content_length(response)
+
+        TransferProgress.transfer(:download, :counters.get(counter, 1), total,
+          progress: progress?
+        )
+
+        {:cont, acc}
+
+      {:data, _data}, acc ->
+        {:cont, acc}
     end
 
     request = Keyword.get(opts, :request, &Req.request/1)
@@ -78,6 +86,7 @@ defmodule MaveCli.Downloader do
       into: into,
       raw: true,
       retry: false,
+      redirect_log_level: false,
       receive_timeout: 60_000
     ]
 
