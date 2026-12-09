@@ -1,5 +1,5 @@
 defmodule MaveCli.VimeoImportTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias MaveCli.{Client, Vimeo}
   alias MaveCli.Vimeo.Import
@@ -10,6 +10,14 @@ defmodule MaveCli.VimeoImportTest do
 
   setup %{tmp_dir: directory} do
     owner = self()
+    req_defaults = Req.default_options()
+    Req.default_options(plug: {Req.Test, :vimeo_transfer})
+    on_exit(fn -> Req.default_options(req_defaults) end)
+
+    Req.Test.stub(:vimeo_transfer, fn conn ->
+      send(owner, {:transfer, conn.host, conn.method, conn.request_path})
+      respond_transfer(conn)
+    end)
 
     Req.Test.stub(__MODULE__, fn conn ->
       body = if conn.method == "POST", do: Jason.decode!(Req.Test.raw_body(conn)), else: nil
@@ -21,11 +29,17 @@ defmodule MaveCli.VimeoImportTest do
       mave:
         Client.new("mave-secret", base_url: "https://mave.test/v1/", plug: {Req.Test, __MODULE__}),
       vimeo: Vimeo.new("vimeo-secret") |> Req.merge(plug: {Req.Test, __MODULE__}),
-      opts: [state_file: Path.join(directory, "import.json"), progress: false]
+      opts: [
+        state_file: Path.join(directory, "import.json"),
+        progress: false,
+        socket_url: start_upload_socket(),
+        upload_url: "https://tus.test/files"
+      ]
     }
   end
 
-  test "imports titles and nested folders using only the existing Mave API", ctx do
+  test "downloads Vimeo files through redirects and uploads them via TUS with titles and folders",
+       ctx do
     assert {:ok, result} = run(ctx, collection: "destination")
     assert result["folders"] == 3
     assert result["videos"] == 3
@@ -43,23 +57,25 @@ defmodule MaveCli.VimeoImportTest do
     assert_receive {:request, "mave.test", "POST", "/v1/videos",
                     %{
                       "name" => "Één & twee 🎬",
-                      "collection" => "collection-Edits",
-                      "input_url" => "https://cdn.test/101.mp4?signature=private"
+                      "collection" => "collection-Edits"
                     }}
 
     assert_receive {:request, "mave.test", "POST", "/v1/videos",
                     %{
                       "name" => "Overview",
-                      "collection" => "collection-Campaign",
-                      "input_url" => "https://cdn.test/102.mp4?signature=private"
+                      "collection" => "collection-Campaign"
                     }}
 
     assert_receive {:request, "mave.test", "POST", "/v1/videos",
                     %{
                       "name" => "Unfiled",
-                      "collection" => "destination",
-                      "input_url" => "https://cdn.test/103.mp4?signature=private"
+                      "collection" => "destination"
                     }}
+
+    assert_received {:transfer, "vimeo.test", "GET", "/101.mp4"}
+    assert_received {:transfer, "cdn.test", "GET", "/101.mp4"}
+    assert_received {:transfer, "tus.test", "POST", "/files"}
+    assert_received {:transfer, "tus.test", "PATCH", "/files/video-101"}
 
     state = File.read!(ctx.opts[:state_file])
     refute state =~ "secret"
@@ -77,6 +93,7 @@ defmodule MaveCli.VimeoImportTest do
     refute File.exists?(ctx.opts[:state_file])
     refute_receive {:request, _, "POST", _, _}
     refute_receive {:request, "api.vimeo.com", _, "/videos/101", _}
+    refute_received {:transfer, _, _, _}
   end
 
   test "a selected folder imports its subtree including the selected folder", ctx do
@@ -94,8 +111,41 @@ defmodule MaveCli.VimeoImportTest do
     assert Enum.all?(result["data"], &(&1["status"] == "existing"))
     refute_receive {:request, _, "POST", _, _}
     refute_receive {:request, "api.vimeo.com", _, "/videos/101", _}
+    refute_received {:transfer, _, _, _}
     assert {:error, message} = run(ctx)
     assert message =~ "use --resume"
+  end
+
+  test "failed upload retains the created video and resumes without another create", ctx do
+    Process.put(:failed_uploads, 2)
+    assert {:error, {:import, result}} = run(ctx, folder: "10")
+    assert result["failed"] == 2
+    state = ctx.opts[:state_file] |> File.read!() |> Jason.decode!()
+    assert state["uploads"] == %{"101" => "video-101", "102" => "video-102"}
+    assert state["videos"] == %{}
+    assert state["pending"] == nil
+    refute Jason.encode!(result) =~ "private"
+
+    flush_requests()
+    assert {:ok, result} = run(ctx, folder: "10", resume: true)
+    assert result["failed"] == 0
+    assert_received {:request, "mave.test", "GET", "/v1/videos/video-101", nil}
+    refute_received {:request, _, "POST", _, _}
+    state = ctx.opts[:state_file] |> File.read!() |> Jason.decode!()
+    assert state["uploads"] == %{}
+    assert state["videos"] == %{"101" => "video-101", "102" => "video-102"}
+  end
+
+  test "resume recognizes uploads that finished before progress could be saved", ctx do
+    Process.put(:failed_uploads, 2)
+    assert {:error, {:import, _}} = run(ctx, folder: "10")
+    flush_requests()
+    Process.put(:uploaded, true)
+
+    assert {:ok, %{"failed" => 0}} = run(ctx, folder: "10", resume: true)
+    refute_received {:transfer, _, _, _}
+    refute_received {:request, "api.vimeo.com", _, "/videos/101", _}
+    refute_received {:request, _, "POST", _, _}
   end
 
   test "resume is bound to the Mave destination", ctx do
@@ -287,11 +337,18 @@ defmodule MaveCli.VimeoImportTest do
         Req.Test.json(conn, %{"id" => "collection-#{body["name"]}"})
 
       {"POST", "/v1/videos"} ->
-        id = body["input_url"] |> URI.parse() |> Map.fetch!(:path) |> Path.basename(".mp4")
+        refute Map.has_key?(body, "input_url")
+        id = %{"Één & twee 🎬" => "101", "Overview" => "102", "Unfiled" => "103"}[body["name"]]
         Req.Test.json(conn, %{"id" => "video-#{id}"})
 
       {"GET", "/v1/videos/" <> id} ->
-        Req.Test.json(conn, %{"id" => id, "renditions" => ["hls"]})
+        uploaded = Process.get(:uploaded) || Process.get({:uploaded, id})
+
+        Req.Test.json(conn, %{
+          "id" => id,
+          "last_upload" => if(uploaded, do: 1),
+          "renditions" => if(uploaded, do: ["hls"], else: [])
+        })
     end
   end
 
@@ -357,7 +414,7 @@ defmodule MaveCli.VimeoImportTest do
           "type" => "video/mp4",
           "width" => 1920,
           "height" => 1080,
-          "link" => "https://cdn.test/#{id}.mp4?signature=private"
+          "link" => "https://vimeo.test/#{id}.mp4?signature=private"
         }
       ]
     }
@@ -383,9 +440,122 @@ defmodule MaveCli.VimeoImportTest do
 
   defp page(items), do: %{"data" => items, "paging" => %{"next" => nil}}
 
+  defp respond_transfer(%{host: "vimeo.test"} = conn) do
+    conn
+    |> Plug.Conn.put_resp_header(
+      "location",
+      "https://cdn.test#{conn.request_path}?signed=private"
+    )
+    |> Plug.Conn.send_resp(302, "redirect body")
+  end
+
+  defp respond_transfer(%{host: "cdn.test"} = conn) do
+    conn
+    |> Plug.Conn.put_resp_header("content-type", "video/mp4")
+    |> Plug.Conn.send_resp(200, "media bytes")
+  end
+
+  defp respond_transfer(%{host: "tus.test", method: "POST"} = conn) do
+    assert Plug.Conn.get_req_header(conn, "upload-length") == ["11"]
+    [encoded] = Plug.Conn.get_req_header(conn, "upload-metadata")
+
+    metadata =
+      Map.new(String.split(encoded, ","), fn entry ->
+        [key, value] = String.split(entry, " ", parts: 2)
+        {key, Base.decode64!(value)}
+      end)
+
+    refute Map.has_key?(metadata, "title")
+    assert metadata["filetype"] == "video/mp4"
+    assert metadata["upload_id"] == "test-upload"
+    [_, payload, _] = String.split(metadata["token"], ".")
+    %{"sub" => id} = payload |> Base.url_decode64!(padding: false) |> Jason.decode!()
+
+    case Process.get(:failed_uploads, 0) do
+      0 ->
+        conn
+        |> Plug.Conn.put_resp_header("location", "/files/#{id}")
+        |> Plug.Conn.send_resp(201, "")
+
+      failures ->
+        Process.put(:failed_uploads, failures - 1)
+        Plug.Conn.send_resp(conn, 503, "private upload response")
+    end
+  end
+
+  defp respond_transfer(
+         %{host: "tus.test", method: "PATCH", request_path: "/files/" <> id} = conn
+       ) do
+    assert Req.Test.raw_body(conn) == "media bytes"
+    Process.put({:uploaded, id}, true)
+
+    conn
+    |> Plug.Conn.put_resp_header("upload-offset", "11")
+    |> Plug.Conn.send_resp(204, "")
+  end
+
+  defp start_upload_socket do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+    {:ok, port} = :inet.port(listener)
+    server = spawn_link(fn -> accept_upload_sockets(listener) end)
+
+    on_exit(fn ->
+      :gen_tcp.close(listener)
+      Process.unlink(server)
+      Process.exit(server, :shutdown)
+    end)
+
+    "ws://127.0.0.1:#{port}/socket"
+  end
+
+  defp accept_upload_sockets(listener) do
+    case :gen_tcp.accept(listener) do
+      {:ok, socket} ->
+        initiate_upload(socket)
+        :gen_tcp.close(socket)
+        accept_upload_sockets(listener)
+
+      {:error, :closed} ->
+        :ok
+    end
+  end
+
+  defp initiate_upload(socket) do
+    request = read_headers(socket, "")
+    ["GET", target | _] = String.split(request)
+    %{"token" => token} = target |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
+    [_, key] = Regex.run(~r/sec-websocket-key: *([^\r\n]+)/i, request)
+    accept = :crypto.hash(:sha, key <> "258EAFA5-E914-47DA-95CA-C5AB0DC85B11") |> Base.encode64()
+
+    :ok =
+      :gen_tcp.send(
+        socket,
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: #{accept}\r\n\r\n"
+      )
+
+    {:ok, _join_frame} = :gen_tcp.recv(socket, 0, 5_000)
+
+    frame =
+      Jason.encode!([nil, nil, "embed:#{token}", "initiate", %{"upload_id" => "test-upload"}])
+
+    :ok = :gen_tcp.send(socket, <<0x81, 126, byte_size(frame)::16, frame::binary>>)
+    _ = :gen_tcp.recv(socket, 0, 5_000)
+    _ = :gen_tcp.send(socket, <<0x88, 0>>)
+  end
+
+  defp read_headers(socket, received) do
+    if String.contains?(received, "\r\n\r\n") do
+      received
+    else
+      {:ok, data} = :gen_tcp.recv(socket, 0, 5_000)
+      read_headers(socket, received <> data)
+    end
+  end
+
   defp flush_requests do
     receive do
       {:request, _, _, _, _} -> flush_requests()
+      {:transfer, _, _, _} -> flush_requests()
     after
       0 -> :ok
     end

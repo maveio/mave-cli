@@ -85,25 +85,25 @@ defmodule MaveCli.UploadChannel do
 
   @impl true
   def handle_disconnect(status, state) do
-    send(state.owner, {:mave_upload, :disconnected, status.reason})
+    notify(state.owner, :disconnected, status.reason)
     {:ok, state}
   end
 
   @impl true
   def terminate(reason, state) do
-    unless state.closing?, do: send(state.owner, {:mave_upload, :disconnected, reason})
+    unless state.closing?, do: notify(state.owner, :disconnected, reason)
     :ok
   end
 
   defp handle_event(topic, event, payload, state) when topic == state.topic do
     case event do
-      "initiate" -> send(state.owner, {:mave_upload, :initiate, payload})
-      "completed" -> send(state.owner, {:mave_upload, :completed, payload})
-      "rendition" -> send(state.owner, {:mave_upload, :rendition, payload})
-      "error" -> send(state.owner, {:mave_upload, :error, payload})
+      "initiate" -> notify(state.owner, :initiate, payload)
+      "completed" -> notify(state.owner, :completed, payload)
+      "rendition" -> notify(state.owner, :rendition, payload)
+      "error" -> notify(state.owner, :error, payload)
       "phx_reply" -> handle_reply(payload, state.owner)
-      "phx_error" -> send(state.owner, {:mave_upload, :error, payload})
-      "phx_close" -> send(state.owner, {:mave_upload, :disconnected, :channel_closed})
+      "phx_error" -> notify(state.owner, :error, payload)
+      "phx_close" -> notify(state.owner, :disconnected, :channel_closed)
       _ -> :ok
     end
 
@@ -113,9 +113,11 @@ defmodule MaveCli.UploadChannel do
   defp handle_event(_topic, _event, _payload, state), do: {:ok, state}
 
   defp handle_reply(%{"status" => "error", "response" => response}, owner),
-    do: send(owner, {:mave_upload, :error, response})
+    do: notify(owner, :error, response)
 
   defp handle_reply(_payload, _owner), do: :ok
+
+  defp notify(owner, event, payload), do: send(owner, {:mave_upload, owner, event, payload})
 
   defp frame(state, join_ref, topic, event, payload) do
     join_ref = if is_integer(join_ref), do: Integer.to_string(join_ref), else: join_ref

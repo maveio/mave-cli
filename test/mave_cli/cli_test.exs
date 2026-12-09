@@ -152,7 +152,8 @@ defmodule MaveCli.CLITest do
 
         assert prompt =~ "https://developer.vimeo.com/apps"
         assert prompt =~ "Authenticated (you)"
-        assert prompt =~ "Public, Private and Video Files"
+        assert prompt =~ "Keep Public enabled and select Private and Video Files"
+        assert prompt =~ "Personal Access Tokens"
         assert prompt =~ "Vimeo access token: "
         refute prompt =~ "synthetic-pasted-token"
       end

@@ -1,7 +1,7 @@
 defmodule MaveCli.Vimeo.Import do
   @moduledoc false
 
-  alias MaveCli.{Client, Progress, Vimeo}
+  alias MaveCli.{Client, Downloader, Progress, Upload, Vimeo}
   alias MaveCli.Vimeo.{Catalog, RateLimit, State}
 
   def run(client, opts \\ []) do
@@ -126,8 +126,9 @@ defmodule MaveCli.Vimeo.Import do
           entry = row(video, "video", catalog, id, status)
           {:cont, {:ok, state, rows ++ [entry]}}
 
-        {:unavailable, message} ->
-          entry = row(video, "video", catalog, nil, "failed") |> Map.put("error", message)
+        {:unavailable, state, message} ->
+          id = State.upload_id(state, video.id)
+          entry = row(video, "video", catalog, id, "failed") |> Map.put("error", message)
           report(opts, "Could not import #{inspect(video.name)}: #{message}")
           {:cont, {:ok, state, rows ++ [entry]}}
 
@@ -139,23 +140,37 @@ defmodule MaveCli.Vimeo.Import do
 
   defp create_video(client, vimeo, video, state, opts) do
     case State.lookup(state, "videos", video.id) do
-      nil -> submit_video(client, vimeo, video, state, opts)
+      nil -> continue_upload(client, vimeo, video, state, opts)
       id -> wait(client, state, id, "existing", opts)
     end
   end
 
-  defp submit_video(client, vimeo, video, state, opts) do
+  defp continue_upload(client, vimeo, video, state, opts) do
+    case State.upload_id(state, video.id) do
+      nil ->
+        download_video(client, vimeo, video, state, nil, opts)
+
+      id ->
+        case Client.get_video(client, id) do
+          {:ok, %{"last_upload" => nil}} ->
+            download_video(client, vimeo, video, state, id, opts)
+
+          {:ok, %{"last_upload" => uploaded_at}} when is_integer(uploaded_at) ->
+            finish_upload(client, video, state, id, opts)
+
+          _ ->
+            {:unavailable, state,
+             "could not verify the saved Mave video; check the destination before resuming"}
+        end
+    end
+  end
+
+  defp download_video(client, vimeo, video, state, id, opts) do
     report(opts, "Importing #{inspect(video.name)}")
 
     case Vimeo.source(vimeo, video.id) do
       {:ok, url} ->
-        body = body(video, state, opts) |> Map.put("input_url", url)
-
-        with {:ok, state} <- State.begin_item(state, "videos", video),
-             {:ok, id} <- created_id(Client.create_video(client, body), state.path),
-             {:ok, state} <- State.finish_item(state, "videos", video.id, id) do
-          wait(client, state, id, "submitted", opts)
-        end
+        upload_source(client, video, state, id, url, opts)
 
       {:error, %RateLimit{} = limit} ->
         {:error,
@@ -163,7 +178,47 @@ defmodule MaveCli.Vimeo.Import do
            ". Import stopped; progress is saved. Rerun with --resume after the cooldown"}
 
       {:error, message} ->
-        {:unavailable, message}
+        {:unavailable, state, message}
+    end
+  end
+
+  defp upload_source(client, video, state, id, url, opts) do
+    case Downloader.acquire(url, progress: opts[:progress] != false) do
+      {:ok, source} ->
+        with {:ok, state, id} <- transfer_source(client, video, state, id, source, opts) do
+          finish_upload(client, video, state, id, opts)
+        end
+
+      {:error, _reason} ->
+        {:unavailable, state, "could not download the Vimeo file; use --resume to retry"}
+    end
+  end
+
+  defp transfer_source(client, video, state, id, source, opts) do
+    with {:ok, state, id} <- prepare_upload(client, video, state, id, opts) do
+      case Upload.transfer_to_video(client, id, source, Keyword.put(opts, :title, nil)) do
+        :ok -> {:ok, state, id}
+        {:error, _reason} -> {:unavailable, state, "TUS upload failed; use --resume to retry"}
+      end
+    end
+  after
+    Downloader.cleanup(source)
+  end
+
+  defp prepare_upload(client, video, state, nil, opts) do
+    with {:ok, state} <- State.begin_item(state, "videos", video),
+         {:ok, id} <-
+           created_id(Client.create_video(client, body(video, state, opts)), state.path),
+         {:ok, state} <- State.record_upload(state, video.id, id) do
+      {:ok, state, id}
+    end
+  end
+
+  defp prepare_upload(_client, _video, state, id, _opts), do: {:ok, state, id}
+
+  defp finish_upload(client, video, state, id, opts) do
+    with {:ok, state} <- State.finish_item(state, "videos", video.id, id) do
+      wait(client, state, id, "submitted", opts)
     end
   end
 

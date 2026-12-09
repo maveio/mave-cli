@@ -25,6 +25,8 @@ defmodule MaveCli.Vimeo.State do
 
   def lookup(state, kind, id), do: get_in(state.data, [kind, id])
 
+  def upload_id(state, id), do: lookup(state, "uploads", id)
+
   def begin_item(state, kind, item) do
     pending = %{"kind" => kind, "source_id" => item.id, "name" => item.name}
     save(%{state | data: Map.put(state.data, "pending", pending)})
@@ -32,6 +34,21 @@ defmodule MaveCli.Vimeo.State do
 
   def finish_item(state, kind, source_id, mave_id) do
     data = state.data |> put_in([kind, source_id], mave_id) |> Map.put("pending", nil)
+
+    data =
+      if kind == "videos",
+        do: Map.update(data, "uploads", %{}, &Map.delete(&1, source_id)),
+        else: data
+
+    save(%{state | data: data})
+  end
+
+  def record_upload(state, source_id, mave_id) do
+    data =
+      state.data
+      |> Map.update("uploads", %{source_id => mave_id}, &Map.put(&1, source_id, mave_id))
+      |> Map.put("pending", nil)
+
     save(%{state | data: data})
   end
 
@@ -67,7 +84,8 @@ defmodule MaveCli.Vimeo.State do
     with {:ok,
           %{"version" => 1, "scope" => ^scope, "folders" => folders, "videos" => videos} = data} <-
            Jason.decode(contents),
-         true <- valid_mapping?(folders) and valid_mapping?(videos) do
+         true <- valid_mapping?(folders) and valid_mapping?(videos),
+         true <- valid_mapping?(Map.get(data, "uploads", %{})) do
       {:ok, data}
     else
       _ ->

@@ -31,7 +31,7 @@ defmodule MaveCli.DownloaderTest do
     name = "failed-#{System.unique_integer([:positive])}.mp4"
 
     request = fn options ->
-      options[:into].({:data, "partial"}, {%{}, %{headers: %{}}})
+      options[:into].({:data, "partial"}, {%{}, %{status: 200, headers: %{}}})
       raise "synthetic transfer failure"
     end
 
